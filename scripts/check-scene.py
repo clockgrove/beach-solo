@@ -157,6 +157,12 @@ def check_conditions(page):
     assert clear_again["glitter"] > ceiling["glitter"]+12, ("Glitter persisted under overcast", clear_again["glitter"], ceiling["glitter"])
     assert min(clear_again["values"]) == 255, "Shadows persisted after clouds cleared"
     page.evaluate("window.checkWeather=false")
+    return {
+        "skyGreenMeanGoldenToDusk": [round(read["skyMean"], 1) for read in (clear, warm, sunset, dusk)],
+        "glitterRedClearAndOvercast": [round(read["glitter"], 1) for read in (clear_again, ceiling)],
+        "cloudAndGroundTransmittance": [[round(read[key], 3) for key in ("throughCloud", "shadowAtEye")]
+                                        for read in (broken, moving, ceiling, reopening)],
+    }
 
 
 # Times are simulation seconds, positions are metres, angles are radians.
@@ -261,7 +267,8 @@ def check(hardware_out=None, comparison_out=None, motion_out=None):
         page.locator("#quality").select_option(".8")
         first, second = sample(page), sample(page)
         assert first != second, "Surf failed to animate"
-        check_conditions(page)
+        conditions = check_conditions(page)
+        print(json.dumps(conditions), flush=True)
         page.locator("#cloud").fill("100")
         page.locator("#light").fill("18")
         page.locator("#wind").fill("80")
@@ -283,6 +290,7 @@ def check(hardware_out=None, comparison_out=None, motion_out=None):
                 assert "nvidia" in " ".join(info).lower(), info
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "adapter.json").write_text(json.dumps(info))
+            (folder / "weather.json").write_text(json.dumps(conditions, indent=2))
             for name, pose in VIEWS.items():
                 size = (390, 844) if name == "portrait" else (1200, 750)
                 capture(page, folder, name, *size, pose)
