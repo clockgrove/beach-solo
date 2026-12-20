@@ -59,7 +59,15 @@ fn bed(p:vec2f,z:f32)->f32{
 fn ground(p:vec2f)->f32{return bed(p,p.y-shore(p.x));}
 fn speed()->f32{return .82+.21*v.air.w;}
 fn phase(p:vec2f,t:f32)->f32{
- return p.y*.81+p.x*.115+t*speed()+.76*sin(.27*p.x+.085*p.y+t*.085)+.36*sin(.71*p.x-.11*p.y);
+ let coastZ=shore(p.x);
+ let z=p.y-coastZ;
+ let offshore=smoothstep(1.,13.,z);
+ // Refraction turns the crest toward the shoreline. Short alongshore
+ // undulations subside before they can become metre-wide swash spikes.
+ let broad=sin(.27*p.x+.085*p.y+t*.085);
+ let shortWave=sin(.71*p.x-.11*p.y);
+ return p.y*.81+p.x*.115+t*speed()-(1.-offshore)*.45*coastZ
+      +mix(.24,.76,offshore)*broad+mix(.085,.36,offshore)*shortWave;
 }
 // The breaker reaches the bed first. Its bore runs on up the slope, peaks a
 // little later, then spreads and returns more slowly under gravity.
@@ -260,9 +268,9 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
  let ripple=sin(p.y*42.+p.x*9.+10.*n.g+2.2*sin(p.x*2.6+p.y*.86));
  let damp=textureSampleLevel(dampMap,repeatSampler,p*.31+vec2f(.11*n.g,.08*n.g),lod).rgb;
  var sand=scan*vec3f(1.08,.87,.72)*(.82+.21*n.g+.075*ripple*exp(-lod));
- let neutral=smoothstep(.48,.98,v.air.z);
- sand=mix(sand,vec3f(.91,.84,.81)*(dot(scan,vec3f(.24,.60,.16))+.075),neutral);
- let soaked=mix(vec3f(.71,.59,.53),vec3f(.95,.91,.87),neutral)*(damp.b*.92+.065*grit.g+.015*ripple*exp(-lod));
+ let neutral=smoothstep(.48,.95,v.air.z);
+ sand=mix(sand,vec3f(1.02,.95,.89)*(.17+.89*dot(scan,vec3f(.24,.60,.16))),neutral);
+ let soaked=mix(vec3f(.71,.59,.53),vec3f(.95,.91,.87),neutral)*(damp.b*.92+.15*neutral+.065*grit.g+.015*ripple*exp(-lod));
  sand=mix(sand,soaked,smoothstep(.06,.73,wet))*shadow*daylight;
  let e=clamp(d*.0018,.018,1.1);
  var norm=normalize(vec3f(surface(p-vec2f(e,0.),t)-surface(p+vec2f(e,0.),t),2.*e,surface(p-vec2f(0.,e),t)-surface(p+vec2f(0.,e),t)));

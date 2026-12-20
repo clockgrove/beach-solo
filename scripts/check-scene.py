@@ -98,8 +98,8 @@ def photo(time, eye=(0, 1.87, -4.6), yaw=.78, pitch=-.155, sun=.63, cloud=.47, w
 VIEWS = {
     "shoreline": photo(2.8),
     "receding": photo(6.3),
-    "swash": photo(2.8, (0, .90, -3.6), .65, -.65, cloud=.88),
-    "strand": photo(6.7, (6, 1.76, -3.9), -1.42, -.26, sun=.87, cloud=.49),
+    "swash": photo(3.5, (-1.3, 1.34, -4.48), .62, -.72, cloud=.88),
+    "strand": photo(6.7, (6, 1.72, -1.45), -1.55, -.43, sun=.87, cloud=.49),
     "sun-path": photo(4.5, (0, 1.75, -1.8), .32, -.065, cloud=.36),
     "portrait": photo(3.8, yaw=.49),
 }

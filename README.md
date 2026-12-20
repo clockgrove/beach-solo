@@ -16,13 +16,33 @@ Drag to look. Walk with **WASD** or the **arrow keys**. On a touchscreen, hold t
 
 ## How it works
 
-The renderer intersects camera rays with a moving wave field and a sloping beach measured in metres. The incoming crest, shallow sheet, foam and stranded wet line share shore coordinates. Recently flooded sand retains its reflection as it drains. Instanced stones intersect the same depth buffer as the water, and short-lived spray follows the crests downwind. A pair of photographed sky hemispheres supplies the sky and its reflection. All assets ship with the site.
+A camera-centred mesh places its finest rings in the wash. Each incoming crest drives a bore up the sloping bed. Its depth tapers to zero at the leading edge. The sand records recent inundation, holds a sky reflection and drains as the foam strands. A rectified photograph supplies the structure of the bubble rafts. Breaker foam travels shoreward while the thin sheet stretches and reverses.
 
-Adaptive quality adjusts the number of pixels drawn. All quality settings use the same geometry, materials and animation. Surf audio is synthesized in the browser and follows the phase of the wash.
+The sea, pebbles, rocks, spray and coastal bluffs share a depth buffer. Stone darkens near the waterline and carries rivulets after the crest passes. Three photographed sky hemispheres supply clear, partly cloudy and overcast light. Low quality reduces mesh detail and pixel count. Conditions shows resolution, triangle count and frame rate. The synthesized break and hiss follow the same wave phase as the swash.
+
+## Frames beside the photographs
+
+Each scene frame links to the full WebGPU color-buffer capture. The comparison photographs depict different beaches, camera positions and weather. Their photographers and licenses are listed in [reference/SOURCES.md](reference/SOURCES.md).
+
+| View | Rendered scene | Reference photograph |
+| --- | --- | --- |
+| Low sun and glitter path | [![Sun reflected in the breaking sea](docs/sun-path.jpg)](docs/sun-path.jpg) | [![Golden sun and its broken reflection at Norderney](reference/open-sea-glitter.jpg)](reference/open-sea-glitter.jpg) |
+| Foam on the shallow sheet | [![Close view of open foam and sand](docs/swash.jpg)](docs/swash.jpg) | [![White bubble rafts on the receding swash](reference/swash-foam.jpg)](reference/swash-foam.jpg) |
+| Drained sand looking along the shore | [![Clouds reflected on the wet strand](docs/strand.jpg)](docs/strand.jpg) | [![Clouds mirrored on wet sand](reference/wet-sand-sheen.jpg)](reference/wet-sand-sheen.jpg) |
+
+In the sun-facing view, the bright reflection separates into horizontal facets outside the breaker and spreads across the shallow film. The Norderney reference has darker clouds and deeper shadows. In the close view, clear openings interrupt the white swash, with a brighter lip at the moving edge. Looking along the strand puts the sun outside the frame and makes the reflected clouds easier to see. The reference has a wider expanse of smooth wet sand.
+
+[Portrait frame](docs/portrait.jpg) · [Receding wash at the opening viewpoint](docs/receding.jpg)
 
 ## Rendering checks and deployment
 
-CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads pixels from two animated frames, exercises weather, sound and crouch controls, then checks a portrait render. The README image is a WebGPU color-buffer capture. For hardware captures on a machine with the repository GPU service, run:
+CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads pixels from two animated frames, exercises weather, sound and crouch controls, then checks a portrait render. The comparison suite fixes the camera, weather and simulation time for each view. To reproduce the desktop and portrait captures using Chromium and SwiftShader, run
+
+```sh
+python scripts/check-scene.py --comparison-out shots
+```
+
+The hardware workflow uses the same views and records the adapter identity. For a separate capture on a machine with the repository GPU service, run
 
 ```sh
 node scripts/gpu-capture.mjs --out shots --ready "document.querySelector('canvas')?.dataset.ready" "/site/@1920x1080" "/site/@390x844"
