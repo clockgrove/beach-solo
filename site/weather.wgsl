@@ -49,15 +49,23 @@ fn noise3(p:vec3f)->f32{
  let weight=f*f*(3.-2.*f);
  return textureSampleLevel(noiseVolume,repeatSampler,(cell+weight+.5)/64.,0.).r;
 }
-fn density(world:vec3f)->f32{
+fn density(world:vec3f,footprint:f32)->f32{
  let height=(world.y-BASE)/(TOP-BASE);
  let wind=vec2f(.88,-.47)*v.motion.x;
  let p=vec3f(world.x-wind.x,world.y,world.z-wind.y);
- let broad=noise3(p*vec3f(.00145,.0014,.0021)+vec3f(8.4,4.8,27.1));
- let billow=noise3(p*.0053+vec3f(broad*.86,11.,19.));
+ // Rotate the octaves and bend the broad cloud streets before erosion.
+ // A long ray segment integrates fine structure instead of aliasing each
+ // altitude sample into a horizontal stripe near the sea horizon.
+ let bend=noise3(p*.00083+vec3f(13.,5.,21.))-.5;
+ let q=vec3f(.81*p.x+.59*p.z,p.y,-.59*p.x+.81*p.z);
+ let broad=noise3(q*vec3f(.00155,.0018,.0022)+vec3f(8.4+bend,4.8,27.1-bend));
+ let b=vec3f(.79*q.x-.61*q.z,q.y+.17*q.x,.61*q.x+.79*q.z);
+ let billow=noise3(b*.0053+vec3f(broad*1.4,11.,19.+bend));
  let curl=noise3(p*.0138+vec3f(5.,billow,3.));
- let fringe=noise3(p*.039+vec3f(21.,8.,2.));
- let mass=.47*broad+.30*billow+.17*curl+.06*fringe;
+ let fringe=noise3(q*.039+vec3f(21.,8.,2.));
+ let wave=footprint*vec4f(.0019,.0053,.0138,.039);
+ let attenuation=1./(1.+wave*wave*.20);
+ let mass=.5+dot((vec4f(broad,billow,curl,fringe)-.5)*attenuation,vec4f(.47,.30,.17,.06));
  let threshold=mix(.83,.22,v.air.z);
  let deck=smoothstep(.0,.14,height)*(1.-smoothstep(.53,1.,height));
  return max(0.,mass-threshold-.22*(1.-deck))*deck*2.5*smoothstep(0.,.08,v.air.z);
@@ -71,13 +79,15 @@ fn onRay(origin:vec3f,rd:vec3f,t:f32)->vec3f{
  return vec3f(p.x,p.y+t*t/(2.*EARTH),p.z);
 }
 fn extinction(amount:f32,metres:f32)->f32{return exp(-.015*amount*metres);}
+fn raySteps(span:f32)->i32{return clamp(i32(ceil(span/82.)),18,48);}
 fn beam(origin:vec3f,rd:vec3f)->f32{
  if(v.air.z<.001 || origin.y>=TOP){return 1.;}
  let lo=shellDistance(max(0.,BASE-origin.y),rd.y);
  let hi=shellDistance(TOP-origin.y,rd.y);
- let step=(hi-lo)/20.;
+ let count=raySteps(hi-lo);
+ let step=(hi-lo)/f32(count);
  var depth=0.;
- for(var i=0;i<20;i++){depth+=density(onRay(origin,rd,lo+(f32(i)+.5)*step));}
+ for(var i=0;i<count;i++){depth+=density(onRay(origin,rd,lo+(f32(i)+.5)*step),step);}
  return extinction(depth,step);
 }
 fn cloudLight(p:vec3f,sun:vec3f)->f32{
@@ -87,7 +97,7 @@ fn cloudLight(p:vec3f,sun:vec3f)->f32{
  for(var i=0;i<5;i++){
   let width=38.*exp2(f32(i));
   let q=p+sun*(start+.5*width);
-  depth+=density(q)*width;
+  depth+=density(q,width)*width;
   start+=width;
  }
  return extinction(depth,1.);
@@ -131,19 +141,24 @@ struct WeatherPixel{@builtin(position) pos:vec4f,@location(0) uv:vec2f};
  let sun=sunDir();
  let lo=shellDistance(BASE-v.eye.y,h);
  let hi=shellDistance(TOP-v.eye.y,h);
- let stride=(hi-lo)/20.;
+ let count=raySteps(hi-lo);
+ let stride=(hi-lo)/f32(count);
  let day=dayLevel();
  let light=solarColor(sun.y+.013);
- let upperLight=smoothstep(-.052,.013,sun.y);
+
  let halo=pow(sat(dot(rd,sun)),11.);
  var trans=1.;var color=vec3f(0.);
- for(var i=0;i<20;i++){
+ for(var i=0;i<count;i++){
   let dist=lo+(f32(i)+.5)*stride;
   let p=onRay(v.eye.xyz,rd,dist);
-  let d=density(p);
+  let d=density(p,stride);
   if(d>.0001){
    let height=sat((p.y-BASE)/(TOP-BASE));
-   let lit=cloudLight(p,sun);
+   // Upper billows retain direct sun briefly after the base enters
+   // Earth's shadow. Diffuse twilight remains after the last rim goes dark.
+   let upperLight=smoothstep(-.0047,.0047,sun.y+sqrt(2.*p.y/EARTH));
+   var lit=0.;
+   if(upperLight>0.){lit=cloudLight(p,sun);}
    let ambient=mix(vec3f(.12,.13,.19),vec3f(.41,.46,.52),day)*(.72+.46*height);
    let bounce=vec3f(.12,.072,.041)*upperLight*(1.-v.air.z);
    let scatter=ambient+bounce+light*upperLight*(.43+.58*halo)*(.08+.92*lit);

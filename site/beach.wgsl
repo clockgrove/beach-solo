@@ -238,6 +238,8 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
  if(p.y> -6. && p.y<18. && d<160.){effects=rockEffects(p);}
  let sun=sunDir();
  let cover=sunlight(pos);
+ let spectrum=solarColor(sun.y);
+ let beamColor=spectrum/max(.01,spectrum.r);
  let daylight=skylight()+.23*cover;
  var shadow=1.-effects.x*.50*cover;
  if(d<27. && z<8.){shadow*=1.-.57*grainShadow(p)*cover;}
@@ -288,8 +290,8 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   // concentrates refracted sunlight onto the bed below the crest.
   let focusing=sat((sin(capA)+sin(capB))*.44+.34);
   let caustic=pow(focusing,4.)*smoothstep(.008,.18,depth)*exp(-depth*1.4-lod*.57)*shadow*cover;
-  let water=mix(mix(body,vec3f(dot(body,vec3f(.22,.60,.18))),duskSea*.8)*daylight,sand+caustic*vec3f(.24,.22,.14),trans);
-  col=mix(water,reflected,fres*.87+.08)+glitter*vec3f(1.18,.78,.33);
+  let water=mix(mix(body,vec3f(dot(body,vec3f(.22,.60,.18))),duskSea*.8)*daylight,sand+caustic*vec3f(.26,.26,.26)*beamColor,trans);
+  col=mix(water,reflected,fres*.87+.08)+glitter*vec3f(1.18,1.09,.96)*beamColor;
   let bubbles=foamCoverage(p+effects.zw,t,lod,projectedPixel(rd,norm,d));
   let uprush=.5+.5*cos(washPhase(p.x,coastZ,t));
   let swashWidth=1.94+.82*uprush+1.52*(n.g-.5);
@@ -318,7 +320,7 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   let viewGrazing=1.-sat(dot(-rd,sandNormal));
   let sheen=film*(.36+.55*pow(viewGrazing,2.2))*(.91+.12*n.g);
   col=mix(sand,sky(mirror),sheen*shadow);
-  col+=film*solarVisibility*pow(sat(dot(mirror,sun)),740.)*vec3f(.79,.52,.26);
+  col+=film*solarVisibility*pow(sat(dot(mirror,sun)),740.)*vec3f(.79,.72,.64)*beamColor;
   // Stranded patches stay fixed on the bed as the water moves away.
   let residue=foamCoverage(p,0.,lod,projectedPixel(rd,sandNormal,d));
   let highWaterDistance=highLine+.13*(n.g-.5);
@@ -336,7 +338,7 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   let bands=sin(a-.19*(1.-sin(a)));
   let grouped=bands*exp(-footprint*.15);
   let farSea=mix(vec3f(.10,.15,.165)*daylight,sky(normalize(vec3f(rd.x,.025,rd.z)))*.64,.17);
-  let distant=farSea*(1.+.16*grouped)+vec3f(.47,.31,.14)*solarBand*(1.+.56*grouped);
+  let distant=farSea*(1.+.16*grouped)+vec3f(.47,.42,.36)*beamColor*solarBand*(1.+.56*grouped);
   col=mix(col,distant,smoothstep(.36,3.,footprint)*smoothstep(18.,48.,z));
  }
 

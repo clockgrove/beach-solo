@@ -25,7 +25,7 @@ PROBE = """
   GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...args) {
     if (window.motionFrame && data instanceof Float32Array && data.length === 16) {
       const {time, travel, phase} = window.motionFrame;
-      data[2]=time; data[7]=.50; data[8]=-.065;
+      data[2]=time; data.set([0,1.75,-3.4,.50,-.065],4);
       data[12]=travel; data[13]=phase;
     }
     if (window.photo && data instanceof Float32Array && data.length === 16) {
@@ -66,6 +66,21 @@ PROBE = """
       const sample = [];
       for (let y=8; y<height; y+=13) for (let x=7; x<width; x+=11) {
         sample.push(bytes[pitch*y+x*4+1]);
+      }
+      if (window.checkWeather) {
+        // Follow the offshore glitter column as viewed by the actual camera.
+        // The top of the sea just below the horizon stays clear of shore foam.
+        const [yaw,tilt]=uniforms.slice(7,9), az=Math.atan2(.33,.944)-yaw;
+        const red=texture.format.startsWith('bgra') ? 2 : 0;
+        let light=0, count=0;
+        for (let elev=-.055;elev<-.012;elev+=.003) for(let delta=-.026;delta<.027;delta+=.005) {
+          const along=Math.cos(elev)*Math.cos(az+delta);
+          const w=along*Math.cos(tilt)+Math.sin(elev)*Math.sin(tilt);
+          const x=Math.floor(width/2+height/1.24*Math.cos(elev)*Math.sin(az+delta)/w);
+          const y=Math.floor(height/2-height/1.24*(Math.sin(elev)*Math.cos(tilt)-along*Math.sin(tilt))/w);
+          if(x>=0 && x<width && y>=0 && y<height){light+=bytes[y*pitch+x*4+red];count++;}
+        }
+        window.columnRed=light/Math.max(1,count);
       }
       if (window.exportFrame) {
         const image = new ImageData(width, height);
@@ -110,6 +125,7 @@ def check_conditions(page):
         page.wait_for_function("window.weatherReading", timeout=90000)
         result = page.evaluate("window.weatherReading")
         result["skyMean"] = sum(pixels[:len(pixels)//4]) / (len(pixels)//4)
+        result["glitter"] = page.evaluate("window.columnRed")
         return result
 
     clear = reading(100, 0, 10)
@@ -138,6 +154,7 @@ def check_conditions(page):
     assert dt*.819 <= advance <= dt*1.031, "Wind change displaced the wave train"
     assert moving["uniforms"][12] > broken["uniforms"][12], "Wind travel stopped"
     assert sum(ceiling["values"]) < sum(reopening["values"]) * .22, "Overcast failed to close in"
+    assert clear_again["glitter"] > ceiling["glitter"]+12, ("Glitter persisted under overcast", clear_again["glitter"], ceiling["glitter"])
     assert min(clear_again["values"]) == 255, "Shadows persisted after clouds cleared"
     page.evaluate("window.checkWeather=false")
 
@@ -184,7 +201,10 @@ def capture_motion(page, folder):
             (14, 17, 12, 24), (16, 0, 0, 12)]
     folder.mkdir(parents=True, exist_ok=True)
     page.set_viewport_size({"width": 680, "height": 384})
-    page.evaluate("document.querySelector('#quality').value='.8'")
+    page.evaluate("""() => {
+      document.querySelector('#quality').value='.8';
+      window.photo=null; window.captureSize=[Math.round(innerWidth*.8),Math.round(innerHeight*.8)];
+    }""")
     travel = phase = 0
     last_wind = keys[0][3] / 100
     for frame in range(81):
@@ -278,6 +298,6 @@ if __name__ == "__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--hardware-out", type=Path)
     output.add_argument("--comparison-out", type=Path)
-    output.add_argument("--motion-out", type=Path)
+    parser.add_argument("--motion-out", type=Path)
     args = parser.parse_args()
     check(args.hardware_out, args.comparison_out, args.motion_out)
