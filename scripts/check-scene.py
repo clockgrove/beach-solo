@@ -41,6 +41,8 @@ PROBE = """
   GPUQueue.prototype.submit = function (commands) {
     submit.call(this, commands);
     if (!window.requestSample || !texture) return;
+    if (window.captureSize &&
+        (texture.width !== window.captureSize[0] || texture.height !== window.captureSize[1])) return;
     window.requestSample = false;
     const width = texture.width, height = texture.height;
     const pitch = Math.ceil(width * 4 / 256) * 256;
@@ -104,14 +106,18 @@ VIEWS = {
 
 
 def capture(page, folder, name, width, height, pose):
-    page.set_viewport_size({"width": width, "height": height})
+    viewport = {"width": width, "height": height}
+    if page.viewport_size != viewport:
+        page.set_viewport_size(viewport)
     page.evaluate("""pose => {
       window.photo = pose;
       document.querySelector('#quality').value = '1.35';
+      window.captureSize = [Math.round(innerWidth * 1.35), Math.round(innerHeight * 1.35)];
       window.exportFrame = true;
+      window.exportedFrame = null;
+      window.requestSample = true;
     }""", pose)
-    page.wait_for_function("document.querySelector('canvas').width === Math.round(innerWidth * 1.35)")
-    sample(page)
+    page.wait_for_function("window.exportedFrame", timeout=120000)
     (folder / (name + ".jpg")).write_bytes(base64.b64decode(page.evaluate("window.exportedFrame")))
 
 
@@ -153,6 +159,7 @@ def check(hardware_out=None, comparison_out=None):
         page.get_by_role("button", name="Sound off").click()
         assert page.get_by_role("button", name="Sound on").get_attribute("aria-pressed") == "true"
         page.keyboard.press("Escape")
+        page.locator("#quality").evaluate("(element) => { element.value = '.55'; }")
         page.set_viewport_size({"width": 280, "height": 400})
         sample(page)
         assert page.locator("canvas").evaluate("(c) => c.height > c.width")
