@@ -1,0 +1,27 @@
+name: Hardware frames
+on:
+  pull_request:
+    paths: ['site/**', 'scripts/check-scene.py', 'scripts/weather-probe.js', '.github/workflows/hardware.yml']
+  workflow_dispatch:
+concurrency:
+  group: hardware-frames-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: gpu-t4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Render full-size frames on the NVIDIA adapter
+        run: |
+          nvidia-smi
+          python3 -m venv "$RUNNER_TEMP/frame-tools"
+          "$RUNNER_TEMP/frame-tools/bin/pip" install playwright==1.56.0
+          "$RUNNER_TEMP/frame-tools/bin/playwright" install chromium
+          "$RUNNER_TEMP/frame-tools/bin/python" scripts/check-scene.py --hardware-out frames
+      - uses: actions/upload-artifact@v4
+        with: { name: hardware-frames, path: frames/ }

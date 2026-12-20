@@ -11,3 +11,9 @@ path = "reference/*.jpg"
 precedence = "override"
 SPDX-FileCopyrightText = "The photographers named in reference/SOURCES.md"
 SPDX-License-Identifier = "LicenseRef-reference-photos"
+
+[[annotations]]
+path = ["site/assets/sand.jpg", "site/assets/stone.jpg", "site/assets/damp-sand.jpg"]
+precedence = "override"
+SPDX-FileCopyrightText = "Poly Haven contributors identified per file in CREDITS.md"
+SPDX-License-Identifier = "CC0-1.0"
