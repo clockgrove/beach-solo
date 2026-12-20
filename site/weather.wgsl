@@ -52,7 +52,8 @@ fn noise3(p:vec3f)->f32{
 fn density(world:vec3f,footprint:f32)->f32{
  let height=(world.y-BASE)/(TOP-BASE);
  let wind=vec2f(.88,-.47)*v.motion.x;
- let p=vec3f(world.x-wind.x,world.y,world.z-wind.y);
+ // The starting beach sits under a break in the moving cloud deck.
+ let p=world+vec3f(1680.-wind.x,0.,-900.-wind.y);
  // Rotate the octaves and bend the broad cloud streets before erosion.
  // A long ray segment integrates fine structure instead of aliasing each
  // altitude sample into a horizontal stripe near the sea horizon.
