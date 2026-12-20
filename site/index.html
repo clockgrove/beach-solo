@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#242b2c"><title>Malibu · Pacific shoreline</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body><canvas id="beach" tabindex="0" aria-label="Malibu shoreline. Drag to look. Walk with W A S D or the arrow keys. C to crouch."></canvas>
+<header><span>CALIFORNIA &nbsp;/&nbsp; PACIFIC COAST</span><h1>Malibu</h1></header>
+<div id="message" role="status">Opening the shoreline…</div>
+<aside id="panel" hidden><h2>Conditions</h2>
+<label for="light">Sun elevation <output id="lightOut"></output></label><input id="light" type="range" min="0" max="100" value="63">
+<label for="cloud">Cloud cover <output id="cloudOut"></output></label><input id="cloud" type="range" min="0" max="100" value="47">
+<label for="wind">Sea breeze <output id="windOut"></output></label><input id="wind" type="range" min="0" max="100" value="42">
+<label for="quality">Render quality</label><select id="quality"><option value="auto">Adaptive</option><option value=".55">Low</option><option value=".8">Medium</option><option value="1.35">High</option></select>
+<p id="stats"></p><p>Drag to look · WASD to walk · C to crouch<br>On touch, hold the arrows to walk.</p></aside>
+<nav aria-label="Scene controls"><button id="audio" aria-pressed="false">Sound off</button><button id="stance" aria-pressed="false">Crouch</button><button id="conditions" aria-controls="panel" aria-expanded="false">Conditions <b>＋</b></button></nav>
+<div id="walk" aria-label="Walk along shore"><button data-step="-1" aria-label="Walk down the beach">←</button><button data-step="1" aria-label="Walk up the beach">→</button></div>
+<script type="module" src="main.js"></script></body></html>

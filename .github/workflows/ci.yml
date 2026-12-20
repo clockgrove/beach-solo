@@ -25,3 +25,7 @@ jobs:
           if [ ! -f package.json ]; then echo "no package.json yet"; exit 0; fi
           npm ci
           npm test --if-present
+      - name: Render and exercise shoreline in Chromium
+        run: |
+          python -m pip install playwright==1.56.0
+          python scripts/check-scene.py
