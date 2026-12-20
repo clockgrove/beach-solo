@@ -20,6 +20,15 @@ PROBE = """
   const configure = GPUCanvasContext.prototype.configure;
   const getTexture = GPUCanvasContext.prototype.getCurrentTexture;
   const submit = GPUQueue.prototype.submit;
+  const write = GPUQueue.prototype.writeBuffer;
+  GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...args) {
+    if (window.photo && data instanceof Float32Array && data.length === 12) {
+      const {time, eye, yaw, pitch, sun, cloud, wind} = window.photo;
+      data[2] = time;
+      data.set([...eye, yaw, pitch, sun, cloud, wind], 4);
+    }
+    return write.call(this, buffer, offset, data, ...args);
+  };
   let device, texture;
   GPUCanvasContext.prototype.configure = function (config) {
     device = config.device;
@@ -77,18 +86,36 @@ def sample(page):
     return result
 
 
-def capture(page, folder, name, width, height):
+# Times are simulation seconds, positions are metres, angles are radians.
+# These poses remain fixed across revisions so a weather change or camera
+# movement cannot masquerade as a material improvement.
+def photo(time, eye=(0, 1.87, -4.6), yaw=.78, pitch=-.155, sun=.63, cloud=.47, wind=.42):
+    return dict(time=time, eye=eye, yaw=yaw, pitch=pitch, sun=sun, cloud=cloud, wind=wind)
+
+
+VIEWS = {
+    "shoreline": photo(2.8),
+    "receding": photo(6.3),
+    "swash": photo(2.8, (0, .90, -3.6), .65, -.65, cloud=.88),
+    "strand": photo(6.7, (6, 1.76, -3.9), -1.42, -.26, sun=.87, cloud=.49),
+    "sun-path": photo(4.5, (0, 1.75, -1.8), .32, -.065, cloud=.36),
+    "portrait": photo(3.8, yaw=.49),
+}
+
+
+def capture(page, folder, name, width, height, pose):
     page.set_viewport_size({"width": width, "height": height})
-    page.reload()
-    page.wait_for_selector("canvas[data-ready=true]", timeout=90000)
-    page.evaluate("document.querySelector('#quality').value='1.35'")
+    page.evaluate("""pose => {
+      window.photo = pose;
+      document.querySelector('#quality').value = '1.35';
+      window.exportFrame = true;
+    }""", pose)
     page.wait_for_function("document.querySelector('canvas').width === Math.round(innerWidth * 1.35)")
-    page.evaluate("window.exportFrame = true")
     sample(page)
-    (folder / name).write_bytes(base64.b64decode(page.evaluate("window.exportedFrame")))
+    (folder / (name + ".jpg")).write_bytes(base64.b64decode(page.evaluate("window.exportedFrame")))
 
 
-def check(hardware_out=None):
+def check(hardware_out=None, comparison_out=None):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT / "site")
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -129,16 +156,19 @@ def check(hardware_out=None):
         page.set_viewport_size({"width": 280, "height": 400})
         sample(page)
         assert page.locator("canvas").evaluate("(c) => c.height > c.width")
-        if hardware_out:
+        folder = hardware_out or comparison_out
+        if folder:
             info = page.evaluate("""async () => {
               const adapter = await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
               return [adapter.info.vendor, adapter.info.architecture, adapter.info.description];
             }""")
-            assert "nvidia" in " ".join(info).lower(), info
-            hardware_out.mkdir(parents=True, exist_ok=True)
-            (hardware_out / "adapter.json").write_text(json.dumps(info))
-            capture(page, hardware_out, "desktop.jpg", 1920, 1080)
-            capture(page, hardware_out, "portrait.jpg", 390, 844)
+            if hardware_out:
+                assert "nvidia" in " ".join(info).lower(), info
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "adapter.json").write_text(json.dumps(info))
+            for name, pose in VIEWS.items():
+                size = (390, 844) if name == "portrait" else (1200, 750)
+                capture(page, folder, name, *size, pose)
         assert not errors, errors
         browser.close()
         server.shutdown()
@@ -146,5 +176,8 @@ def check(hardware_out=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--hardware-out", type=Path)
-    check(parser.parse_args().hardware_out)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--hardware-out", type=Path)
+    output.add_argument("--comparison-out", type=Path)
+    args = parser.parse_args()
+    check(args.hardware_out, args.comparison_out)
