@@ -71,11 +71,21 @@ function stoneMesh() {
     const phi = Math.PI*row/10, theta = Math.PI*2*(col + .35*(row%2))/16;
     return [Math.sin(phi)*Math.cos(theta),Math.cos(phi),Math.sin(phi)*Math.sin(theta)];
   };
-  for(let j=0;j<10;j++) for(let i=0;i<16;i++) {
-    vertices.push(...point(j,i),...point(j+1,i),...point(j,i+1),
-      ...point(j,i+1),...point(j+1,i),...point(j+1,i+1));
-  }
+  for(let j=0;j<=10;j++) for(let i=0;i<=16;i++) vertices.push(...point(j,i));
   return new Float32Array(vertices);
+}
+// An indexed grid shares the expensive wave-facing stone and terrain vertices
+// between adjacent triangles. The sphere duplicates only its longitude seam.
+function gridIndices(columns, rows, stride) {
+  const indices = new Uint16Array(columns * rows * 6 / (stride * stride));
+  let i = 0;
+  for (let row = 0; row < rows; row += stride) for (let col = 0; col < columns; col += stride) {
+    const a = row * (columns + 1) + col;
+    const b = a + (columns + 1) * stride;
+    indices.set([a, b, a + stride, a + stride, b, b + stride], i);
+    i += 6;
+  }
+  return indices;
 }
 async function loadTexture(device, name) {
   const response = await fetch('./assets/'+name+'.jpg');
@@ -108,20 +118,33 @@ async function start() {
   const visibility=GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT;
   const layout=device.createBindGroupLayout({entries:[
     {binding:0,visibility,buffer:{}},{binding:1,visibility,sampler:{}},
-    ...[2,3,4,5,6].map(binding=>({binding,visibility,texture:{}}))]});
+    ...[2,3,4,5,6,7,8,9].map(binding=>({binding,visibility,texture:{}}))]});
   const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[layout]});
   const pipeline=(vertex,fragment,buffers,blend)=>device.createRenderPipelineAsync({layout:pipelineLayout,
     vertex:{module,entryPoint:vertex,buffers},fragment:{module,entryPoint:fragment,targets:[{format,blend}]},
     depthStencil:{format:'depth24plus',depthWriteEnabled:!blend,depthCompare:'less-equal'}});
-  const [scene,rocks,spray,...textures]=await Promise.all([pipeline('fullscreen','landscape',[]),
+  const [atmosphere,scene,rocks,spray,bluffs,...textures]=await Promise.all([pipeline('fullscreen','atmosphere',[]),
+    pipeline('beachSurface','landscape',[]),
     pipeline('scatter','rock',[{arrayStride:12,attributes:[{shaderLocation:0,offset:0,format:'float32x3'}]}]),
     pipeline('spindrift','droplets',[],{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'zero',dstFactor:'one'}}),
-    ...['sky','clouds','sand','stone','surface'].map(name=>loadTexture(device,name))]);
+    pipeline('coast','chaparral',[]),
+    ...['sky','clouds','sand','stone','surface','sea-foam','damp-sand','cirrus'].map(name=>loadTexture(device,name))]);
   const uniform=device.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   const mesh=stoneMesh();
   const geometry=device.createBuffer({size:mesh.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(geometry,0,mesh);
-  const sampler=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',minFilter:'linear',magFilter:'linear',mipmapFilter:'linear'});
+  function indexBuffer(columns, rows, stride) {
+    const data = gridIndices(columns, rows, stride);
+    const buffer = device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.INDEX|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(buffer,0,data);
+    return {buffer, count:data.length};
+  }
+  const geometryLevels = [1, 2].map(stride => ({
+    surface: indexBuffer(256,248,stride),
+    coast: indexBuffer(240,64,stride),
+    stones: indexBuffer(16,10,stride),
+  }));
+  const sampler=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',minFilter:'linear',magFilter:'linear',mipmapFilter:'linear',maxAnisotropy:4});
   const group=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:sampler},
     ...textures.map((resource,i)=>({binding:i+2,resource}))]});
   let depth, previous=0,time=2.6,scale=Math.min(1,900/innerHeight),frames=0,elapsed=0,stopped=false;
@@ -133,6 +156,7 @@ async function start() {
     updateCamera(Math.min(dt,.1));
     const quality=get('quality').value;
     const factor=quality==='auto'?scale:Number(quality);
+    const level=geometryLevels[factor<.70 ? 1 : 0];
     const w=Math.max(1,Math.round(canvas.clientWidth*factor)),h=Math.max(1,Math.round(canvas.clientHeight*factor));
     if(!depth||canvas.width!==w||canvas.height!==h){
       canvas.width=w;canvas.height=h;depth?.destroy();
@@ -140,7 +164,8 @@ async function start() {
     }
     if(elapsed>=1){
       const fps=frames/elapsed;
-      get('stats').textContent=w+' × '+h+' pixels · '+Math.round(fps)+' fps';
+      const triangles=(level.surface.count+level.coast.count+level.stones.count*(69+27*12))/3;
+      get('stats').textContent=w+' × '+h+' pixels · '+Math.round(triangles/1000)+'k terrain and stone triangles · '+Math.round(fps)+' fps';
       if(quality==='auto')scale=Math.max(.46,Math.min(1.35,scale*(fps<29?.9:fps>54?1.045:1)));
       elapsed=0;frames=0;
     }
@@ -149,8 +174,11 @@ async function start() {
     const cmd=device.createCommandEncoder();
     const pass=cmd.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),clearValue:[0,0,0,1],loadOp:'clear',storeOp:'store'}],
       depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
-    pass.setBindGroup(0,group);pass.setPipeline(scene);pass.draw(3);
-    pass.setPipeline(rocks);pass.setVertexBuffer(0,geometry);pass.draw(mesh.length/3,69+27*12);
+    pass.setBindGroup(0,group);pass.setPipeline(atmosphere);pass.draw(3);
+    pass.setPipeline(scene);pass.setIndexBuffer(level.surface.buffer,'uint16');pass.drawIndexed(level.surface.count);
+    pass.setPipeline(bluffs);pass.setIndexBuffer(level.coast.buffer,'uint16');pass.drawIndexed(level.coast.count);
+    pass.setPipeline(rocks);pass.setVertexBuffer(0,geometry);pass.setIndexBuffer(level.stones.buffer,'uint16');
+    pass.drawIndexed(level.stones.count,69+27*12);
     pass.setPipeline(spray);pass.draw(6,96*4);
     pass.end();device.queue.submit([cmd.finish()]);
     sound.update(time,fraction('wind'),camera.x);

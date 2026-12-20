@@ -29,7 +29,10 @@ export class ShoreAudio {
   update(t, wind, x) {
     if (!this.enabled) return;
     const now = this.context.currentTime;
-    const phase = .64 * t + .32 * Math.sin(x * .31) + x * .037;
+    const coast = .68*Math.sin(x*.13) + 1.2*Math.sin(x*.048) + .28*Math.sin(x*.60);
+    const arrival = t - 1.5;
+    const phase = coast*.81 + x*.115 + arrival*(.82+.21*wind)
+      + .76*Math.sin(.27*x+.085*coast+arrival*.085) + .36*Math.sin(.71*x-.11*coast);
     const wash = .5 + .5 * Math.cos(phase);
     const boom = Math.max(0, Math.cos(phase + 1.1)) ** 5;
     const rattle = (1 - wash) ** 3 * (.6 + .4 * Math.sin(37 * t) * Math.cos(13 * t));
