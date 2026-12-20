@@ -22,6 +22,12 @@ The sea, pebbles, rocks, spray and coastal bluffs share a depth buffer. Stone da
 
 The sun moves through a curved atmosphere. Longer light paths absorb more blue at sunset. Wind carries a volume of cloud between 430 and 865 metres above the shore. The renderer traces that volume toward the camera for the sky and its reflections, and toward the sun for the shadows on water, sand, stones and bluffs. Direct glitter and refracted light disappear where the sun is obscured. The sand and stone are the only scanned materials.
 
+## Weather in motion
+
+![The sun and its reflection dim as broken clouds close over the moving surf, then the sky clears into dusk](docs/weather.webp)
+
+This sixteen-second sequence follows one camera through golden hour, overcast, clearing and dusk. Wind reaches 25 km/h at six seconds and cloud cover reaches 100% at eight seconds. The recording samples the wave and wind clocks five times per second. In the opening view the sun shines through a gap in the cloud deck. As the wind carries that gap along the coast, its patch of light moves across the water.
+
 ## Frames beside the photographs
 
 Each scene frame links to the full WebGPU color-buffer capture. The comparison photographs depict different beaches, camera positions and weather. Their photographers and licenses are listed in [reference/SOURCES.md](reference/SOURCES.md).
@@ -32,17 +38,21 @@ Each scene frame links to the full WebGPU color-buffer capture. The comparison p
 | Foam on the shallow sheet | [![Close view of open foam and sand](docs/swash.jpg)](docs/swash.jpg) | [![White bubble rafts on the receding swash](reference/swash-foam.jpg)](reference/swash-foam.jpg) |
 | Drained sand looking along the shore | [![Clouds reflected on the wet strand](docs/strand.jpg)](docs/strand.jpg) | [![Clouds mirrored on wet sand](reference/wet-sand-sheen.jpg)](reference/wet-sand-sheen.jpg) |
 
-In the sun-facing view, the bright reflection separates into horizontal facets outside the breaker and spreads across the shallow film. The Norderney reference has darker clouds and deeper shadows. In the close view, clear openings interrupt the white swash, with a brighter lip at the moving edge. Looking along the strand puts the sun outside the frame and makes the reflected clouds easier to see. The reference has a wider expanse of smooth wet sand.
+In the sun-facing view, the bright reflection separates into horizontal facets outside the breaker and spreads across the shallow film. The Norderney reference has darker clouds and deeper shadows. In the close view, clear openings interrupt the white swash, with a brighter lip at the moving edge. At full size the cell walls are more regular and the foam is thinner than in the reference. Looking along the strand puts the sun outside the frame and makes the reflected clouds easier to see. The reference has a wider expanse of smooth wet sand.
 
 [Portrait frame](docs/portrait.jpg) · [Receding wash at the opening viewpoint](docs/receding.jpg)
 
 ## Rendering checks and deployment
 
-CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads animated pixels, moves the sun through the horizon, brings in broken clouds and overcast, raises the wind, and clears the sky again. It measures the cloud transmission along the sun ray against the shadow received at the camera, checks that cloud shadows travel, and exercises sound, crouch and portrait rendering. The comparison suite fixes the camera, weather and simulation time for each view. To reproduce the desktop and portrait captures using Chromium and SwiftShader, run
+CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads animated pixels, moves the sun through the horizon, brings in broken clouds and overcast, raises the wind, and clears the sky again. It measures the cloud transmission along the sun ray against the shadow received at the camera, checks that cloud shadows travel, and exercises sound, crouch and portrait rendering. On the published build, a clearing-sky sample transmitted 74.8% along the ray through the sun. The matching sea-level shadow sample transmitted 75.1%. In the offshore glitter column, the mean red channel fell from 164 in clear sun to 44 under overcast on a 0–255 scale.
+
+The comparison suite fixes the camera, weather and simulation time for each view. To reproduce the desktop and portrait captures using Chromium and SwiftShader, run
 
 ```sh
 python scripts/check-scene.py --comparison-out shots
 ```
+
+To capture the weather sequence as individual JPEGs, use `--motion-out motion`. The full-size comparison and hardware outputs include the adapter identity and the measured sky, glitter and shadow readings.
 
 The hardware workflow uses the same views and records the adapter identity. For a separate capture on a machine with the repository GPU service, run
 
