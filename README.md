@@ -16,9 +16,11 @@ Drag to look. Walk with **WASD** or the **arrow keys**. On a touchscreen, hold t
 
 ## How it works
 
-A camera-centred mesh places its finest rings in the wash. Each incoming crest drives a bore up the sloping bed. Its depth tapers to zero at the leading edge. The sand records recent inundation, holds a sky reflection and drains as the foam strands. A rectified photograph supplies the structure of the bubble rafts. Breaker foam travels shoreward while the thin sheet stretches and reverses.
+A camera-centred mesh places its finest rings in the wash. Each incoming crest drives a bore up the sloping bed. Its depth tapers to zero at the leading edge. The sand records recent inundation, holds a sky reflection and drains as the foam strands. The breaking crest seeds foam. Two scales of bubble cells stretch as the uprush reverses, while the last high-water line stays on the sand.
 
-The sea, pebbles, rocks, spray and coastal bluffs share a depth buffer. Stone darkens near the waterline and carries rivulets after the crest passes. Three photographed sky hemispheres supply clear, partly cloudy and overcast light. Low quality reduces mesh detail and pixel count. Conditions shows resolution, triangle count and frame rate. The synthesized break and hiss follow the same wave phase as the swash.
+The sea, pebbles, rocks, spray and coastal bluffs share a depth buffer. Stone darkens near the waterline and carries rivulets after the crest passes. Low quality reduces mesh detail and pixel count. Conditions shows resolution, triangle count and frame rate. The synthesized break and hiss follow the same wave phase as the swash.
+
+The sun moves through a curved atmosphere. Longer light paths absorb more blue at sunset. Wind carries a volume of cloud between 430 and 865 metres above the shore. The renderer traces that volume toward the camera for the sky and its reflections, and toward the sun for the shadows on water, sand, stones and bluffs. Direct glitter and refracted light disappear where the sun is obscured. The sand and stone are the only scanned materials.
 
 ## Frames beside the photographs
 
@@ -36,7 +38,7 @@ In the sun-facing view, the bright reflection separates into horizontal facets o
 
 ## Rendering checks and deployment
 
-CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads pixels from two animated frames, exercises weather, sound and crouch controls, then checks a portrait render. The comparison suite fixes the camera, weather and simulation time for each view. To reproduce the desktop and portrait captures using Chromium and SwiftShader, run
+CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It reads animated pixels, moves the sun through the horizon, brings in broken clouds and overcast, raises the wind, and clears the sky again. It measures the cloud transmission along the sun ray against the shadow received at the camera, checks that cloud shadows travel, and exercises sound, crouch and portrait rendering. The comparison suite fixes the camera, weather and simulation time for each view. To reproduce the desktop and portrait captures using Chromium and SwiftShader, run
 
 ```sh
 python scripts/check-scene.py --comparison-out shots

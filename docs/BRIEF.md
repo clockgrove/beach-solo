@@ -18,6 +18,14 @@ watch the colour drain from the sea, bring clouds in and let their shadows race 
 over to a soft grey day. Raise the wind and the sea gets rough, the surf heavier, spray blowing off the crests. You
 hear it, too: the boom of the break, the hiss of the wash, the rattle of pebbles as it pulls back.
 
+The beach is a world, not a picture of one. Everything that moves, or answers
+the light, the weather or the time of day, is made by the scene itself: the
+clouds are lit by the sun wherever it stands and cast the shadows that cross the
+water; the sky reddens and darkens because the sun sinks; the swell, the surf
+and the foam come from waves that are really there. Photographs and scans are
+welcome as the surface of things, the grain of the sand or the face of a rock,
+never as a backdrop standing in for the sky, the sea or the weather.
+
 Set beside the photographs in `reference/`, a still frame reads as the same place, the same light and the same
 materials, as good as the best real-time scenes get. It is judged as a person judges it: full size, on each kind of
 device it runs on, beside them. The motion is as convincing as the stills: water that moves like water, at the speed

@@ -21,12 +21,21 @@ PROBE = """
   const getTexture = GPUCanvasContext.prototype.getCurrentTexture;
   const submit = GPUQueue.prototype.submit;
   const write = GPUQueue.prototype.writeBuffer;
+  let uniforms;
   GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...args) {
-    if (window.photo && data instanceof Float32Array && data.length === 12) {
+    if (window.motionFrame && data instanceof Float32Array && data.length === 16) {
+      const {time, travel, phase} = window.motionFrame;
+      data[2]=time; data[7]=.50; data[8]=-.065;
+      data[12]=travel; data[13]=phase;
+    }
+    if (window.photo && data instanceof Float32Array && data.length === 16) {
       const {time, eye, yaw, pitch, sun, cloud, wind} = window.photo;
       data[2] = time;
       data.set([...eye, yaw, pitch, sun, cloud, wind], 4);
+      data[12] = time*(2+23*wind)/3.6;
+      data[13] = 0;
     }
+    if (data instanceof Float32Array && data.length === 16) uniforms = [...data];
     return write.call(this, buffer, offset, data, ...args);
   };
   let device, texture;
@@ -40,10 +49,12 @@ PROBE = """
   };
   GPUQueue.prototype.submit = function (commands) {
     submit.call(this, commands);
-    if (!window.requestSample || !texture) return;
+    const weatherUpdated = window.takeWeatherUpdate();
+    if (!window.requestSample || !texture || !weatherUpdated) return;
     if (window.captureSize &&
         (texture.width !== window.captureSize[0] || texture.height !== window.captureSize[1])) return;
     window.requestSample = false;
+    if (window.checkWeather) window.readWeather(device,uniforms).then(data=>window.weatherReading=data);
     const width = texture.width, height = texture.height;
     const pitch = Math.ceil(width * 4 / 256) * 256;
     const buffer = device.createBuffer({size: pitch * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
@@ -88,6 +99,49 @@ def sample(page):
     return result
 
 
+def check_conditions(page):
+    # Operate the real controls while animation runs. The sky and shadow samples
+    # come from the same submitted frame, including while the wind is changing.
+    def reading(light, cloud, wind):
+        for name, value in (("light", light), ("cloud", cloud), ("wind", wind)):
+            page.locator("#" + name).fill(str(value))
+        page.evaluate("window.checkWeather=true; window.weatherReading=null")
+        pixels = sample(page)
+        page.wait_for_function("window.weatherReading", timeout=90000)
+        result = page.evaluate("window.weatherReading")
+        result["skyMean"] = sum(pixels[:len(pixels)//4]) / (len(pixels)//4)
+        return result
+
+    clear = reading(100, 0, 10)
+    assert min(clear["values"]) == 255
+    warm = reading(54, 0, 10)
+    sunset = reading(24, 0, 10)
+    dusk = reading(0, 0, 10)
+    assert clear["skyMean"] > warm["skyMean"] > dusk["skyMean"], "Sky failed to darken through sunset"
+    assert sunset["horizonRGB"][0]/sunset["horizonRGB"][2] > clear["horizonRGB"][0]/clear["horizonRGB"][2], "Horizon failed to redden"
+    assert max(dusk["values"]) == 0, "Direct light survived below the horizon"
+    broken = reading(70, 50, 100)
+    moving = reading(70, 50, 100)
+    ceiling = reading(70, 100, 100)
+    reopening = reading(70, 32, 100)
+    clear_again = reading(70, 0, 10)
+    for result in (broken, moving, ceiling, reopening):
+        assert abs(result["throughCloud"] - result["shadowAtEye"]) < .10, (result["throughCloud"], result["shadowAtEye"], result["uniforms"])
+    assert max(broken["values"]) - min(broken["values"]) > 90, "Broken sky failed to cast broken shadows"
+    assert moving["values"] != broken["values"], "Cloud shadows stopped moving in high wind"
+    # Changing wind alters phase velocity without teleporting a crest.
+    def wave_phase(read):
+        u = read["uniforms"]
+        return u[2]*(.82+.21*u[11])+u[13]
+    dt = broken["uniforms"][2]-dusk["uniforms"][2]
+    advance = wave_phase(broken)-wave_phase(dusk)
+    assert dt*.819 <= advance <= dt*1.031, "Wind change displaced the wave train"
+    assert moving["uniforms"][12] > broken["uniforms"][12], "Wind travel stopped"
+    assert sum(ceiling["values"]) < sum(reopening["values"]) * .22, "Overcast failed to close in"
+    assert min(clear_again["values"]) == 255, "Shadows persisted after clouds cleared"
+    page.evaluate("window.checkWeather=false")
+
+
 # Times are simulation seconds, positions are metres, angles are radians.
 # These poses remain fixed across revisions so a weather change or camera
 # movement cannot masquerade as a material improvement.
@@ -121,7 +175,41 @@ def capture(page, folder, name, width, height, pose):
     (folder / (name + ".jpg")).write_bytes(base64.b64decode(page.evaluate("window.exportedFrame")))
 
 
-def check(hardware_out=None, comparison_out=None):
+def capture_motion(page, folder):
+    # Drive the public sliders while advancing both simulation integrals at a
+    # fixed cadence. Playback therefore has the same wave and wind speeds on
+    # hardware and software WebGPU, regardless of capture throughput.
+    keys = [(0, 92, 0, 12), (3, 72, 46, 35), (6, 70, 65, 100),
+            (8, 70, 100, 100), (10, 68, 88, 100), (12, 46, 38, 62),
+            (14, 17, 12, 24), (16, 0, 0, 12)]
+    folder.mkdir(parents=True, exist_ok=True)
+    page.set_viewport_size({"width": 680, "height": 384})
+    page.evaluate("document.querySelector('#quality').value='.8'")
+    travel = phase = 0
+    last_wind = keys[0][3] / 100
+    for frame in range(81):
+        seconds = frame / 5
+        a, b = next((a, b) for a, b in zip(keys, keys[1:]) if a[0] <= seconds <= b[0])
+        f = (seconds - a[0]) / (b[0] - a[0])
+        light, cloud, wind = [round(x+(y-x)*f) for x, y in zip(a[1:], b[1:])]
+        t = 2.8 + seconds
+        if frame:
+            phase += (t-.2)*.21*(last_wind-wind/100)
+            travel += .2*(2+23*wind/100)/3.6
+        last_wind = wind/100
+        page.evaluate("""([light,cloud,wind,time,travel,phase])=>{
+          for(const [name,value] of Object.entries({light,cloud,wind})){
+            const slider=document.querySelector('#'+name);
+            slider.value=value; slider.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          window.motionFrame={time,travel,phase};
+          window.exportFrame=true; window.exportedFrame=null; window.requestSample=true;
+        }""", [light, cloud, wind, t, travel, phase])
+        page.wait_for_function("window.exportedFrame", timeout=90000)
+        (folder / f"{frame:03}.jpg").write_bytes(base64.b64decode(page.evaluate("window.exportedFrame")))
+
+
+def check(hardware_out=None, comparison_out=None, motion_out=None):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT / "site")
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -143,6 +231,7 @@ def check(hardware_out=None, comparison_out=None):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.add_init_script(path=ROOT / "scripts/weather-probe.js")
         page.add_init_script(PROBE)
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_function("""document.querySelector('canvas').dataset.ready ||
@@ -152,6 +241,7 @@ def check(hardware_out=None, comparison_out=None):
         page.locator("#quality").select_option(".8")
         first, second = sample(page), sample(page)
         assert first != second, "Surf failed to animate"
+        check_conditions(page)
         page.locator("#cloud").fill("100")
         page.locator("#light").fill("18")
         page.locator("#wind").fill("80")
@@ -176,6 +266,8 @@ def check(hardware_out=None, comparison_out=None):
             for name, pose in VIEWS.items():
                 size = (390, 844) if name == "portrait" else (1200, 750)
                 capture(page, folder, name, *size, pose)
+        if motion_out:
+            capture_motion(page, motion_out)
         assert not errors, errors
         browser.close()
         server.shutdown()
@@ -186,5 +278,6 @@ if __name__ == "__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--hardware-out", type=Path)
     output.add_argument("--comparison-out", type=Path)
+    output.add_argument("--motion-out", type=Path)
     args = parser.parse_args()
-    check(args.hardware_out, args.comparison_out)
+    check(args.hardware_out, args.comparison_out, args.motion_out)

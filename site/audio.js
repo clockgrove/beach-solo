@@ -26,12 +26,12 @@ export class ShoreAudio {
     this.master.gain.setTargetAtTime(this.enabled ? .48 : 0, this.context.currentTime, .15);
     return this.enabled;
   }
-  update(t, wind, x) {
+  update(t, wind, x, phaseOffset) {
     if (!this.enabled) return;
     const now = this.context.currentTime;
     const coast = .68*Math.sin(x*.13) + 1.2*Math.sin(x*.048) + .28*Math.sin(x*.60);
     const arrival = t - 1.5;
-    const phase = coast*.36 + x*.115 + arrival*(.82+.21*wind)
+    const phase = coast*.36 + x*.115 + arrival*(.82+.21*wind) + phaseOffset
       + .24*Math.sin(.27*x+.085*coast+arrival*.085) + .085*Math.sin(.71*x-.11*coast);
     const wash = .5 + .5 * Math.cos(phase);
     const boom = Math.max(0, Math.cos(phase + 1.1)) ** 5;

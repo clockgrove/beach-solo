@@ -1,7 +1,7 @@
 name: Hardware frames
 on:
   pull_request:
-    paths: ['site/**', 'scripts/check-scene.py', '.github/workflows/hardware.yml']
+    paths: ['site/**', 'scripts/check-scene.py', 'scripts/weather-probe.js', '.github/workflows/hardware.yml']
   workflow_dispatch:
 concurrency:
   group: hardware-frames-${{ github.ref }}

@@ -1,57 +1,39 @@
-// World metres. +z points offshore, +x follows the strand.
-struct View {
-  screen: vec4f, // width, height, seconds, pixel scale
-  eye: vec4f,    // xyz, yaw
-  air: vec4f,    // pitch, sun, cloud, wind
-};
-@group(0) @binding(0) var<uniform> v: View;
-@group(0) @binding(1) var repeatSampler: sampler;
-@group(0) @binding(2) var clearSky: texture_2d<f32>;
-@group(0) @binding(3) var cloudSky: texture_2d<f32>;
+@group(0) @binding(2) var skyCache: texture_2d<f32>;
+@group(0) @binding(3) var shadowCache: texture_2d<f32>;
 @group(0) @binding(4) var sandMap: texture_2d<f32>;
 @group(0) @binding(5) var stoneMap: texture_2d<f32>;
 @group(0) @binding(6) var detailMap: texture_2d<f32>;
-@group(0) @binding(7) var foamMap: texture_2d<f32>;
+
 @group(0) @binding(8) var dampMap: texture_2d<f32>;
-@group(0) @binding(9) var brokenSky: texture_2d<f32>;
-const PI=3.14159265;
-fn sat(x:f32)->f32{return clamp(x,0.,1.);}
 fn hash(p:vec2f)->f32 {
  let a=fract(vec3f(p.xyx)*vec3f(.1031,.1030,.0973));
  let b=a+dot(a,a.yzx+33.33);
  return fract((b.x+b.y)*b.z);
 }
 fn detail(p:vec2f,l:f32)->vec3f{return textureSampleLevel(detailMap,repeatSampler,p,l).rgb;}
-fn sunDir()->vec3f{
- let el=mix(-.06,.17,v.air.y);
- return vec3f(.33*cos(el),sin(el),.944*cos(el));
+fn sky(direction:vec3f)->vec3f{
+ let rd=normalize(direction);
+ let raw=vec2f(atan2(rd.x,rd.z)/(2.*PI)+.5,sqrt(max(0.,rd.y)))-skyGridOffset();
+ let halfTexel=.5/v.motion.w;
+ let uv=vec2f(raw.x,clamp(raw.y,halfTexel,1.-halfTexel));
+ let field=textureSampleLevel(skyCache,repeatSampler,uv,0.);
+ let sun=sunDir();let sep=length(rd-sun);
+ let disk=1.-smoothstep(.0041,.0056,sep);
+ let light=vec3f(1.,.90,.70)*(.58+.72*solarColor(sun.y));
+ let visible=smoothstep(-.004,.006,sun.y);
+ return field.rgb+field.a*visible*light*(disk+.31*exp(-sep*64.));
 }
-fn sky(rd:vec3f)->vec3f{
+fn sunlight(p:vec3f)->f32{
  let sun=sunDir();
- let az=atan2(rd.x,rd.z)-atan2(sun.x,sun.z);
- let el=asin(clamp(rd.y,-1.,1.));
- let u=az/(2.*PI)+.600;
- let h=clamp(1.-(el-asin(sun.y)+.105)*2./PI,.002,.998);
- let fair=textureSampleLevel(clearSky,repeatSampler,vec2f(u,h),0.).rgb;
- let over=textureSampleLevel(cloudSky,repeatSampler,vec2f(u+.00012*v.screen.z,clamp(h-.021,.002,.998)),0.).rgb;
- // Clouds attenuate direct light, while the upper hemisphere retains blue skylight.
- let broken=textureSampleLevel(brokenSky,repeatSampler,vec2f(u+.007+.000035*v.screen.z,clamp(h-.023,.002,.998)),0.).rgb;
- let cloudAmount=smoothstep(.46,.94,v.air.z);
- let cloudLuma=dot(over,vec3f(.24,.58,.18));
- let cloudContrast=clamp((cloudLuma-.48)*1.52+.48,.025,1.);
- var col=mix(mix(fair,broken,smoothstep(.015,.44,v.air.z)),over*(cloudContrast/max(.02,cloudLuma)),cloudAmount);
- let dusk=1.-smoothstep(.0,.57,v.air.y);
- let gray=vec3f(dot(over,vec3f(.24,.58,.18))*.68+.22);
- let solarHaze=exp(-length(rd-sun)*2.4);
- let warm=vec3f(1.12,.91,.69);
- let cool=vec3f(.82,.94,1.06);
- let skyTint=mix(cool,warm,clamp(.24+solarHaze*.9-el*.18,0.,1.));
- col=mix(col*skyTint,gray*vec3f(.94,.98,1.),smoothstep(.63,1.,v.air.z));
- col=mix(col,col*vec3f(.66,.57,.74),dusk);
- let sep=length(rd-sun);
- let direct=(1.-smoothstep(.38,.94,v.air.z))*smoothstep(-.04,.01,sun.y);
- return col+direct*(vec3f(.24,.105,.018)*exp(-sep*17.)+vec3f(.58,.54,.39)*(1.-smoothstep(.004,.0065,sep)));
+ if(sun.y<=0.){return 0.;}
+ let seaPoint=p.xz-sun.xz*p.y/max(.003,sun.y);
+ if(p.y>=BASE || any(abs(seaPoint-shadowCentre())>vec2f(.49*SHADOW_SPAN))){
+  return smoothstep(-.003,.008,sun.y)*beam(p,sun);
+ }
+ let uv=shadowUV(seaPoint);
+ return smoothstep(-.003,.008,sun.y)*textureSampleLevel(shadowCache,repeatSampler,uv,0.).r;
 }
+fn skylight()->f32{return (.23+.66*dayLevel())*(1.-.055*v.air.z);}
 fn shore(x:f32)->f32{return .68*sin(x*.13)+1.2*sin(x*.048)+.28*sin(x*.60);}
 fn bed(p:vec2f,z:f32)->f32{
  return -.073*z+.018*sin(p.x*1.2+z*.73)+smoothstep(6.,32.,-z)*(.7+.42*sin(p.x*.23-z*.24));
@@ -66,7 +48,7 @@ fn phase(p:vec2f,t:f32)->f32{
  // undulations subside before they can become metre-wide swash spikes.
  let broad=sin(.27*p.x+.085*p.y+t*.085);
  let shortWave=sin(.71*p.x-.11*p.y);
- return p.y*.81+p.x*.115+t*speed()-(1.-offshore)*.45*coastZ
+ return p.y*.81+p.x*.115+t*speed()+v.motion.y-(1.-offshore)*.45*coastZ
       +mix(.24,.76,offshore)*broad+mix(.085,.36,offshore)*shortWave;
 }
 // The breaker reaches the bed first. Its bore runs on up the slope, peaks a
@@ -162,7 +144,7 @@ fn rockEffects(p:vec2f)->vec4f{
  }}
  return vec4f(shadow,wake,flow);
 }
-// Planar foam coverage from a rectified coastal photograph. Two scales shear
+// Cell walls from the procedural grain atlas form bubble rafts. Two scales shear
 // independently as the uprush reverses, opening holes between connected rafts.
 struct Footprint { dx:vec2f, dy:vec2f };
 fn projectedPixel(rd:vec3f, normal:vec3f, d:f32)->Footprint{
@@ -176,10 +158,14 @@ fn projectedPixel(rd:vec3f, normal:vec3f, d:f32)->Footprint{
                   scale*(up-rd*dot(normal,up)/incidence).xz);
 }
 fn foamSample(uv:vec2f,dx:vec2f,dy:vec2f,warp:vec2f)->vec2f{
- let raft=textureSampleGrad(foamMap,repeatSampler,uv*1.06,dx*1.06,dy*1.06).r;
- let fine=textureSampleGrad(foamMap,repeatSampler,vec2f(-uv.y,uv.x)*2.32+warp,
-                            vec2f(-dx.y,dx.x)*2.32,vec2f(-dy.y,dy.x)*2.32).r;
- return vec2f(.65*raft+.35*fine,fine);
+ let raft=textureSampleGrad(detailMap,repeatSampler,uv*.49,dx*.49,dy*.49).rg;
+ let fine=textureSampleGrad(detailMap,repeatSampler,vec2f(-uv.y,uv.x)*1.33+warp,
+                            vec2f(-dx.y,dx.x)*1.33,vec2f(-dy.y,dy.x)*1.33).rg;
+ let wall=1.-smoothstep(.018,.27,raft.x);
+ let pore=1.-smoothstep(.025,.23,fine.x);
+ let island=smoothstep(.28,.73,raft.y*.72+fine.y*.28);
+ let cells=.27+.49*island+.23*wall+.14*pore;
+ return vec2f(cells,.30+.41*pore+.23*island);
 }
 fn foamCoverage(p:vec2f,t:f32,lod:f32,pixel:Footprint)->vec2f{
  let coastZ=shore(p.x);
@@ -198,22 +184,13 @@ fn foamCoverage(p:vec2f,t:f32,lod:f32,pixel:Footprint)->vec2f{
  if(z>=7.){return moving;}
  return mix(foamSample(uv+vec2f(0.,drift),dx,dy,warp),moving,smoothstep(2.5,7.,z));
 }
-fn headland(rd:vec3f,col:vec3f)->vec3f {
- let a=atan2(rd.x,rd.z);let inland=.5-.5*cos(a);
- let hills=detail(vec2f(a*.68,.37),2.).g;
- let silhouette=pow(inland,1.95)*(.13+.055*sin(a*7.)+.042*sin(a*16.)+.076*hills)
-   +pow(inland,1.4)*(.004*sin(a*98.)+.002*sin(a*209.));
- let h=rd.y;
- let ridge=vec3f(.49,.46,.45)+.085*(detail(vec2f(a*2.7,h*7.3),2.).g-.5);
- return mix(col,ridge*mix(.70,1.,v.air.y),smoothstep(-.0007,.0013,silhouette-h)*smoothstep(.05,.29,inland));
-}
 struct Output{ @location(0) color:vec4f, @builtin(frag_depth) depth:f32 };
 @vertex fn fullscreen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  let xy=vec2f(f32((i<<1u)&2u),f32(i&2u));return vec4f(xy*2.-1.,0.,1.);
 }
 @fragment fn atmosphere(@builtin(position) frag:vec4f)->Output{
  let rd=cameraRay(frag.xy);
- return Output(vec4f(headland(rd,sky(rd)),1.),1.);
+ return Output(vec4f(sky(rd),1.),1.);
 }
 struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f };
 // Concentric rings spend triangles in the wash and progressively filter
@@ -260,8 +237,8 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
  var effects=vec4f(0.);
  if(p.y> -6. && p.y<18. && d<160.){effects=rockEffects(p);}
  let sun=sunDir();
- let cover=1.-smoothstep(.50,.90,v.air.z);
- let daylight=mix(.55+.45*v.air.y,1.04,smoothstep(.63,1.,v.air.z));
+ let cover=sunlight(pos);
+ let daylight=skylight()+.23*cover;
  var shadow=1.-effects.x*.50*cover;
  if(d<27. && z<8.){shadow*=1.-.57*grainShadow(p)*cover;}
  let scan=textureSampleLevel(sandMap,repeatSampler,p*.37+vec2f(.13*n.g,.09*n.g),lod).rgb;
@@ -279,8 +256,9 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
  let surf2=detail(p*vec2f(.78,1.7)-drift*.76,lod+.1);
  let rough=(.19+.27*v.air.w)*mix(.20,1.,smoothstep(0.,6.,z));
  norm=normalize(norm+vec3f((surf1.g-.5)*rough,0.,(surf2.g-.5)*rough*1.8));
- let capillary=vec2f(.90,.43)*cos(16.*p.x+7.6*p.y+3.1*t+8.*surf1.g)
-               +vec2f(-.28,.96)*cos(-5.8*p.x+20.2*p.y+3.9*t+6.*surf2.g);
+ let capA=16.*p.x+7.6*p.y+3.1*t+8.*surf1.g;
+ let capB=-5.8*p.x+20.2*p.y+3.9*t+6.*surf2.g;
+ let capillary=vec2f(.90,.43)*cos(capA)+vec2f(-.28,.96)*cos(capB);
  norm=normalize(norm+vec3f(capillary.x,0.,capillary.y)*.032*(.3+v.air.w)*exp(-.52*lod));
  let refl=reflect(rd,norm);
  let skyRefl=sky(normalize(vec3f(refl.x,max(.009,refl.y),refl.z)));
@@ -297,7 +275,7 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
  let rippleBreak=mix(.36,1.,smoothstep(.27,.70,surf2.g+.15*capillary.y));
  let sunFacets=facetAlignment*solarVisibility*mix(rippleBreak,1.,smoothstep(2.,5.,lod));
  let glitter=sunFacets*(.72+.94*pow(1.-facing,3.))*(.65+.48*surf1.g);
- let cloudShade=mix(1.,.69+.48*detail(p*.014+drift*.35,1.).g,v.air.z);
+
  var col=sand;
  if(run>0.){
   let depth=max(.0,pos.y-ground(p));
@@ -306,20 +284,23 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   let backLight=sat(dot(rd.xz,sun.xz));
   let body=mix(vec3f(.047,.105,.130),vec3f(.115,.278,.242),crest*cover*(.40+.60*backLight));
   let duskSea=1.-smoothstep(.06,.43,v.air.y);
-  let caustic=pow(1.-surf1.r,8.)*smoothstep(.01,.24,depth)*exp(-depth*1.4)*shadow*cover;
+  // Curvature of the same short waves used in the reflection normal
+  // concentrates refracted sunlight onto the bed below the crest.
+  let focusing=sat((sin(capA)+sin(capB))*.44+.34);
+  let caustic=pow(focusing,4.)*smoothstep(.008,.18,depth)*exp(-depth*1.4-lod*.57)*shadow*cover;
   let water=mix(mix(body,vec3f(dot(body,vec3f(.22,.60,.18))),duskSea*.8)*daylight,sand+caustic*vec3f(.24,.22,.14),trans);
   col=mix(water,reflected,fres*.87+.08)+glitter*vec3f(1.18,.78,.33);
   let bubbles=foamCoverage(p+effects.zw,t,lod,projectedPixel(rd,norm,d));
   let uprush=.5+.5*cos(washPhase(p.x,coastZ,t));
-  let swashWidth=1.48+.72*uprush+1.08*(n.g-.5);
+  let swashWidth=1.94+.82*uprush+1.52*(n.g-.5);
   let wash=exp(-run/swashWidth)*(.80+.19*uprush);
   let breakZone=smoothstep(2.,6.,z)*(1.-smoothstep(12.,29.,z));
   // The curling lip collapses into a broader carpet on its shoreward face.
   let tongue=sin(a+.76)+.82*(n.g-.5)+.49*(surf2.g-.5);
   let breaker=breakZone*smoothstep(.37,.96,tongue)*(.72+.31*v.air.w);
   let setStrength=.71+.29*sin(p.x*.32-.16*a+1.32*n.g);
-  let coverage=max(max(wash,breaker*setStrength),effects.y*.83);
-  let lace=smoothstep(.40,.72,bubbles.x-(1.-coverage)*.51);
+  let coverage=max(max(wash,breaker*setStrength),effects.y*(.21+.72*max(crest,uprush)*smoothstep(.013,.19,depth)));
+  let lace=smoothstep(.30,.62,bubbles.x-(1.-coverage)*.42);
   let rim=(1.-smoothstep(.018,.070,run))*(.70+.26*bubbles.y);
   let density=max(rim,lace*smoothstep(.025,.28,coverage));
   // Thick foam scatters skylight, with small pockets of shade between
@@ -328,7 +309,7 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   let pits=smoothstep(.18,.59,pore.r)*smoothstep(.54,.75,pore.g);
   let bubbly=.93-.24*pits+.072*(pore.b-.5)+.17*(bubbles.y-.5);
   let frothLight=mix(vec3f(.76,.77,.76),vec3f(1.02,.995,.95),coverage*.64+.29*bubbles.y);
-  let white=frothLight*bubbly*mix(.79,1.,shadow)*mix(daylight,1.,.37);
+  let white=frothLight*bubbly*mix(.79,1.,shadow)*daylight;
   col=mix(col,white,density*.96*exp(-d*.0015));
  }else{
   let film=smoothstep(.18,.86,wet)*(.44+.56*exp(-filmAge*.38));
@@ -352,13 +333,13 @@ struct SurfaceVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f }
   let solarBand=exp(-(1.-azimuth)*530.)*solarVisibility;
   // Long oblique swell remains visible after individual capillary facets
   // cease to resolve. Fade even these bands into the horizon footprint.
-  let bands=cos(.38*p.y+.064*p.x+.55*t+sin(.25*p.x-.13*t));
+  let bands=sin(a-.19*(1.-sin(a)));
   let grouped=bands*exp(-footprint*.15);
   let farSea=mix(vec3f(.10,.15,.165)*daylight,sky(normalize(vec3f(rd.x,.025,rd.z)))*.64,.17);
   let distant=farSea*(1.+.16*grouped)+vec3f(.47,.31,.14)*solarBand*(1.+.56*grouped);
   col=mix(col,distant,smoothstep(.36,3.,footprint)*smoothstep(18.,48.,z));
  }
- col*=cloudShade;
+
  let haze=1.-exp(-d*.0032);col=mix(col,sky(vec3f(rd.x,.008,rd.z))*.86,haze*mix(.29,.83,smoothstep(0.,4.,-z)));
  return Output(vec4f(clamp(col,vec3f(0.),vec3f(1.)),1.),d/(1.+d));
 }
@@ -405,7 +386,8 @@ struct RockVertex {
  let previous=max(surface(p.xz,t-.62)-.045,surface(p.xz,t-1.36)-.12)-p.y;
  let tideBand=smoothstep(-.27,.055,inundation+.06*(dirt.g-.5));
  let wet=max(.70*smoothstep(-.33,.02,previous),tideBand);
- let direct=sat(dot(normal,sunDir()));
+ let beamLight=sunlight(p);
+ let direct=sat(dot(normal,sunDir()))*beamLight;
  let lit=mix(vec3f(.61,.65,.68),vec3f(1.08,.96,.78),direct);
  var color=tex*lit*mix(1.15,.48,wet);
  let weed=wet*smoothstep(.49,.73,dirt.g)*(1.-direct*.44);
@@ -422,13 +404,13 @@ struct RockVertex {
  let filmNormal=normalize(normal+vec3f(flow.r-.35,0.,flow.g-.5)*.16);
  let specular=pow(sat(dot(reflect(rd,filmNormal),sunDir())),65.);
  color=mix(color,sky(reflect(rd,filmNormal)),sheet*(.20+.47*sheen));
- color+=specular*(.20*wet+.55*sheet)*vec3f(.97,.72,.43);
+ color+=beamLight*specular*(.20*wet+.55*sheet)*vec3f(.97,.72,.43);
  if(input.info.z>.5){
   let fan=atan2(loc.x,loc.z+1.35);
   color=mix(vec3f(.51,.41,.36),vec3f(.90,.83,.73),.62+.25*cos(fan*45.))*(.72+.34*direct);
  }
  let d=distance(p,v.eye.xyz);
- return Output(vec4f(mix(color*(.68+.32*v.air.y),sky(rd)*.8,1.-exp(-d*.003)),1.),d/(1.+d));
+ return Output(vec4f(mix(color*(skylight()+.20*beamLight),sky(rd)*.8,1.-exp(-d*.003)),1.),d/(1.+d));
 }
 
 // Each emitter follows a shoaling wave. Short-lived spray moves downwind from
@@ -446,8 +428,8 @@ struct SprayVertex {
  let t=v.screen.z;let wind=v.air.w;let rate=speed();
  let age=fract(t*(.74+.28*seed)+seed);
  let x=(cell+seed)/.9;let t0=t-age/(.74+.28*seed);
- let crestPhase=1.57+2.*PI*(floor((t0*rate+4.)/(2.*PI))+lane);
- var z=(crestPhase-x*.115-t0*rate)/.81;
+ let crestPhase=1.57+2.*PI*(floor((t0*rate+v.motion.y+4.)/(2.*PI))+lane);
+ var z=(crestPhase-x*.115-t0*rate-v.motion.y)/.81;
  for(var k=0;k<3;k++){z+=(crestPhase-phase(vec2f(x,z),t0))/.81;}
  let p=vec2f(x,z);
  let r=(.16+.24*wind)*(.4+.9*age);
@@ -465,7 +447,7 @@ struct SprayVertex {
  let feather=sat(1.-dot(input.uv,input.uv));
  let opacity=input.mist.z*feather*feather*smoothstep(.20,.71,grain.g);
  let d=distance(input.world,v.eye.xyz);
- return Output(vec4f(vec3f(.91,.87,.77)*(.66+.34*v.air.y),opacity),d/(1.+d));
+ return Output(vec4f(vec3f(.91,.87,.77)*(skylight()+.23*sunlight(input.world)),opacity),d/(1.+d));
 }
 
 // Coastal terraces follow the strand in world space. A broad bay alternates
@@ -512,11 +494,11 @@ struct CoastVertex{
  let soil=mix(vec3f(.25,.22,.18),vec3f(.57,.435,.31),exposure);
  let foliage=vec3f(.25,.265,.19)*(.80+.39*shrubs.g);
  let shrubCover=smoothstep(.30,.70,shrubs.g-.29*exposure+.16*gully);
- let shade=(.53+.65*facing)*(.65+.35*v.air.y);
+ let shade=(.75+.58*facing*sunlight(p))*skylight();
  let hill=mix(soil,foliage,shrubCover)*shade;
- let air=mix(vec3f(.62,.51,.46),vec3f(.55,.60,.64),v.air.z);
+ let air=sky(vec3f(rd.x,.013,rd.z));
  let haze=1.-exp(-d*.0018);
  let col=mix(hill,air,haze*.83);
- let farColor=headland(rd,sky(rd));
+ let farColor=sky(rd);
  return Output(vec4f(mix(farColor,col,input.fade),1.),d/(1.+d));
 }
