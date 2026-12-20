@@ -6,7 +6,7 @@ A live WebGPU shoreline at golden hour. Watch a set arrive, follow the foam up t
 
 ## Visit the shoreline
 
-[Open the GitHub Pages site](https://clockgrove.github.io/beach-solo/) once deployment is enabled. To run the same scene locally, start a static server from the repository root, then open **http://localhost:3000** in a WebGPU-capable browser with graphics acceleration.
+[Open the live shoreline on GitHub Pages](https://clockgrove.github.io/beach-solo/). To run the same scene locally, start a static server from the repository root, then open **http://localhost:3000** in a WebGPU-capable browser with graphics acceleration.
 
 ```sh
 python3 -m http.server 3000 --directory site
@@ -28,6 +28,6 @@ CI runs `python scripts/check-scene.py` with Playwright and Chrome installed. It
 node scripts/gpu-capture.mjs --out shots --ready "document.querySelector('canvas')?.dataset.ready" "/site/@1920x1080" "/site/@390x844"
 ```
 
-The Pages workflow publishes only `site/` when changes land on `main`. A repository administrator enables **Settings → Pages → Build and deployment → GitHub Actions** for the first deployment.
+The first publication serves the root of `gh-pages`. For subsequent releases from `main`, select **GitHub Actions** in the repository’s Pages settings. The included workflow deploys only `site/` and has read-only access to repository contents.
 
 [Creative brief](docs/BRIEF.md) · [Asset credits](CREDITS.md) · [Reference photographs](reference/SOURCES.md) · [MIT license](LICENSE)
